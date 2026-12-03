@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>AI Detector</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #111; color: #eee;
+           display: flex; justify-content: center; padding: 40px; margin: 0; }
+    .box { width: 460px; text-align: center; }
+    #drop { border: 2px dashed #555; border-radius: 16px; padding: 60px 20px;
+            cursor: pointer; transition: border-color .2s; }
+    #drop.over { border-color: #4ade80; }
+    #result { margin-top: 30px; }
+    .score { font-size: 3rem; font-weight: bold; }
+    .seg { text-align: left; margin: 10px 0; }
+    .seg-head { display: flex; justify-content: space-between; font-size: .9rem; margin-bottom: 4px; }
+    .bar { height: 10px; background: #2a2a2a; border-radius: 6px; overflow: hidden; }
+    .fill { height: 100%; border-radius: 6px; transition: width .4s; }
+    .note { color: #888; font-size: .85rem; margin-top: 20px; }
+    .error { color: #f87171; }
+  </style>
+</head>
+<body>
+<div class="box">
+  <h1>AI Detector</h1>
+  <div id="drop">Drop a PDF or text file here, or click to choose</div>
+  <input type="file" id="file" hidden>
+  <div id="result"></div>
+</div>
+
+<script>
+const drop = document.getElementById("drop");
+const input = document.getElementById("file");
+const result = document.getElementById("result");
+const API = "http://127.0.0.1:8000/analyze";
+
+drop.onclick = () => input.click();
+drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); upload(e.dataTransfer.files[0]); };
+input.onchange = () => upload(input.files[0]);
+
+// Green for low AI likelihood, red for high
+function colorFor(score) {
+  const hue = Math.round((1 - score) * 120); // 120 = green, 0 = red
+  return `hsl(${hue}, 70%, 50%)`;
+}
+
+function renderSegment(seg) {
+  if (seg.score === null) {
+    return `<div class="seg">
+      <div class="seg-head"><span>${seg.label}</span><span>no model yet</span></div>
+      <div class="bar"></div></div>`;
+  }
+  const pct = Math.round(seg.score * 100);
+  return `<div class="seg">
+    <div class="seg-head"><span>${seg.label}</span><span>${pct}%</span></div>
+    <div class="bar"><div class="fill" style="width:${pct}%; background:${colorFor(seg.score)}"></div></div>
+  </div>`;
+}
+
+async function upload(file) {
+  if (!file) return;
+  result.innerHTML = "Analyzing...";
+  const form = new FormData();
+  form.append("file", file);
+  try {
+    const res = await fetch(API, { method: "POST", body: form });
+    const data = await res.json();
+    if (data.error) { result.innerHTML = `<div class="error">${data.error}</div>`; return; }
+
+    const big = data.ai_percent === null || data.ai_percent === undefined
+      ? "—"
+      : data.ai_percent.toFixed(1) + "%";
+    result.innerHTML = `
+      <div class="score" style="color:${data.ai_percent == null ? '#eee' : colorFor(data.ai_percent / 100)}">${big}</div>
+      <div>Estimated AI likelihood</div>
+      <div style="margin-top:20px">${data.segments.map(renderSegment).join("")}</div>
+      <div class="note">${data.note}</div>`;
+  } catch (err) {
+    result.innerHTML = `<div class="error">Could not reach the server. Is uvicorn still running?</div>`;
+  }
+}
+</script>
+</body>
+</html>
